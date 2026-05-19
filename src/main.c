@@ -22,8 +22,7 @@ static size_t curl_write_response(void *contents, size_t size, size_t nmemb, voi
     return total;
 }
 
-cJSON *getReadToolDefinition()
-{
+cJSON *getReadToolDefinition() {
     cJSON *tool = cJSON_CreateObject();
     cJSON_AddStringToObject(tool, "type", "function");
     cJSON *function = cJSON_AddObjectToObject(tool, "function");
@@ -38,6 +37,20 @@ cJSON *getReadToolDefinition()
     cJSON *required = cJSON_AddArrayToObject(parameters, "required");
     cJSON_AddItemToArray(required, cJSON_CreateString("file_path"));
     return tool;
+}
+
+char *handleReadTool(char *file_path, long *psize) {
+    FILE *fp = fopen(file_path, "r");
+    if (!fp) perror("fopen");
+    fseek(fp, 0, SEEK_END);
+    long size = ftell(fp);
+    fseek(fp, 0, SEEK_SET);
+    char *buffer = malloc(size);
+    if (!buffer) perror("malloc");
+    fread(buffer, 1, size, fp);
+    fclose(fp);
+    *psize = size;
+    return buffer;
 }
 
 int main(int argc, char *argv[]) {
@@ -120,11 +133,36 @@ int main(int argc, char *argv[]) {
     cJSON *first = cJSON_GetArrayItem(choices, 0);
     cJSON *message = cJSON_GetObjectItem(first, "message");
     cJSON *content = cJSON_GetObjectItem(message, "content");
+    cJSON *tool_calls = cJSON_GetObjectItem(message, "tool_calls");
 
     // You can use print statements as follows for debugging, they'll be visible when running tests.
     // fprintf(stderr, "Logs from your program will appear here!\n");
 
-    printf("%s", cJSON_GetStringValue(content));
+    char *content_str = cJSON_GetStringValue(content);
+    if (content_str) {
+        printf("%s", content_str);
+    }
+
+    if (cJSON_IsArray(tool_calls) && cJSON_GetArraySize(tool_calls) > 0) {
+        int size = cJSON_GetArraySize(tool_calls);
+        for (int i = 0; i < size; i++) {
+            cJSON *tool_call = cJSON_GetArrayItem(tool_calls, i);
+            cJSON *function = cJSON_GetObjectItem(tool_call, "function");
+            cJSON *name = cJSON_GetObjectItem(function, "name");
+            cJSON *arguments = cJSON_GetObjectItem(function, "arguments");
+            char *name_str = cJSON_GetStringValue(name);
+            cJSON *parsed_arguments = cJSON_Parse(cJSON_GetStringValue(arguments));
+            if (!strcmp(name_str, "Read")) {
+                char *file_path =
+                    cJSON_GetStringValue(cJSON_GetObjectItem(parsed_arguments, "file_path"));
+                long size = 0;
+                char *contents = handleReadTool(file_path, &size);
+                printf("%.*s", (int)size, contents);
+                free(contents);
+            }
+            cJSON_free(parsed_arguments);
+        }
+    }
 
     cJSON_Delete(json);
     return 0;
