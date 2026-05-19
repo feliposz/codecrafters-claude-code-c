@@ -22,6 +22,24 @@ static size_t curl_write_response(void *contents, size_t size, size_t nmemb, voi
     return total;
 }
 
+cJSON *getReadToolDefinition()
+{
+    cJSON *tool = cJSON_CreateObject();
+    cJSON_AddStringToObject(tool, "type", "function");
+    cJSON *function = cJSON_AddObjectToObject(tool, "function");
+    cJSON_AddStringToObject(function, "name", "Read");
+    cJSON_AddStringToObject(function, "description", "Read and return the contents of a file");
+    cJSON *parameters = cJSON_AddObjectToObject(function, "parameters");
+    cJSON_AddStringToObject(parameters, "type", "object");
+    cJSON *properties = cJSON_AddObjectToObject(parameters, "properties");
+    cJSON *file_path = cJSON_AddObjectToObject(properties, "file_path");
+    cJSON_AddStringToObject(file_path, "type", "string");
+    cJSON_AddStringToObject(file_path, "description", "The path to the file to read");
+    cJSON *required = cJSON_AddArrayToObject(parameters, "required");
+    cJSON_AddItemToArray(required, cJSON_CreateString("file_path"));
+    return tool;
+}
+
 int main(int argc, char *argv[]) {
     const char *prompt = NULL;
     if (getopt(argc, argv, "p:") == 'p') prompt = optarg;
@@ -40,11 +58,15 @@ int main(int argc, char *argv[]) {
 
     cJSON *req = cJSON_CreateObject();
     cJSON_AddStringToObject(req, "model", "anthropic/claude-haiku-4.5");
+
     cJSON *messages = cJSON_AddArrayToObject(req, "messages");
     cJSON *msg = cJSON_CreateObject();
     cJSON_AddStringToObject(msg, "role", "user");
     cJSON_AddStringToObject(msg, "content", prompt);
     cJSON_AddItemToArray(messages, msg);
+
+    cJSON *tools = cJSON_AddArrayToObject(req, "tools");
+    cJSON_AddItemToArray(tools, getReadToolDefinition());
 
     char *body = cJSON_PrintUnformatted(req);
     cJSON_Delete(req);
