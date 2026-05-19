@@ -100,10 +100,9 @@ int main(int argc, char *argv[]) {
     cJSON *content = cJSON_GetObjectItem(message, "content");
 
     // You can use print statements as follows for debugging, they'll be visible when running tests.
-    fprintf(stderr, "Logs from your program will appear here!\n");
+    // fprintf(stderr, "Logs from your program will appear here!\n");
 
-    // TODO: Uncomment the line below to pass the first stage
-    // printf("%s", cJSON_GetStringValue(content));
+    printf("%s", cJSON_GetStringValue(content));
 
     cJSON_Delete(json);
     return 0;

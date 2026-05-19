@@ -1,0 +1,12 @@
+BasedOnStyle: LLVM
+IndentWidth: 4
+TabWidth: 4
+UseTab: Never
+SortIncludes: false
+PointerAlignment: Right
+MaxEmptyLinesToKeep: 2
+SpaceBeforeParens: ControlStatements
+AllowShortFunctionsOnASingleLine: true
+AllowShortBlocksOnASingleLine: true
+AllowShortIfStatementsOnASingleLine: true
+ColumnLimit: 100
