@@ -39,17 +39,17 @@ cJSON *getReadToolDefinition() {
     return tool;
 }
 
-char *handleReadTool(char *file_path, long *psize) {
+char *handleReadTool(char *file_path) {
     FILE *fp = fopen(file_path, "r");
     if (!fp) perror("fopen");
     fseek(fp, 0, SEEK_END);
     long size = ftell(fp);
     fseek(fp, 0, SEEK_SET);
-    char *buffer = malloc(size);
+    char *buffer = malloc(size + 1);
     if (!buffer) perror("malloc");
     fread(buffer, 1, size, fp);
     fclose(fp);
-    *psize = size;
+    buffer[size] = '\0';
     return buffer;
 }
 
@@ -69,101 +69,110 @@ int main(int argc, char *argv[]) {
         return 1;
     }
 
-    cJSON *req = cJSON_CreateObject();
-    cJSON_AddStringToObject(req, "model", "anthropic/claude-haiku-4.5");
+    cJSON *messages = cJSON_CreateArray();
+    cJSON *msg_prompt = cJSON_CreateObject();
+    cJSON_AddStringToObject(msg_prompt, "role", "user");
+    cJSON_AddStringToObject(msg_prompt, "content", prompt);
+    cJSON_AddItemToArray(messages, msg_prompt);
 
-    cJSON *messages = cJSON_AddArrayToObject(req, "messages");
-    cJSON *msg = cJSON_CreateObject();
-    cJSON_AddStringToObject(msg, "role", "user");
-    cJSON_AddStringToObject(msg, "content", prompt);
-    cJSON_AddItemToArray(messages, msg);
+    while (true) {
+        cJSON *req = cJSON_CreateObject();
+        cJSON_AddStringToObject(req, "model", "anthropic/claude-haiku-4.5");
 
-    cJSON *tools = cJSON_AddArrayToObject(req, "tools");
-    cJSON_AddItemToArray(tools, getReadToolDefinition());
+        // add as a reference, because we are keeping messages betwen calls
+        cJSON_AddItemReferenceToObject(req, "messages", messages);
 
-    char *body = cJSON_PrintUnformatted(req);
-    cJSON_Delete(req);
+        cJSON *tools = cJSON_AddArrayToObject(req, "tools");
+        cJSON_AddItemToArray(tools, getReadToolDefinition());
 
-    char url[512];
-    snprintf(url, sizeof(url), "%s/chat/completions", base_url);
+        char *body = cJSON_PrintUnformatted(req);
+        cJSON_Delete(req);
 
-    char auth_header[512];
-    snprintf(auth_header, sizeof(auth_header), "Authorization: Bearer %s", api_key);
+        char url[512];
+        snprintf(url, sizeof(url), "%s/chat/completions", base_url);
 
-    curl_global_init(CURL_GLOBAL_DEFAULT);
-    CURL *curl = curl_easy_init();
-    struct response_buf resp = {NULL, 0};
-    struct curl_slist *headers = NULL;
-    headers = curl_slist_append(headers, "Content-Type: application/json");
-    headers = curl_slist_append(headers, auth_header);
+        char auth_header[512];
+        snprintf(auth_header, sizeof(auth_header), "Authorization: Bearer %s", api_key);
 
-    curl_easy_setopt(curl, CURLOPT_URL, url);
-    curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
-    curl_easy_setopt(curl, CURLOPT_POSTFIELDS, body);
-    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, curl_write_response);
-    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &resp);
+        curl_global_init(CURL_GLOBAL_DEFAULT);
+        CURL *curl = curl_easy_init();
+        struct response_buf resp = {NULL, 0};
+        struct curl_slist *headers = NULL;
+        headers = curl_slist_append(headers, "Content-Type: application/json");
+        headers = curl_slist_append(headers, auth_header);
 
-    CURLcode res = curl_easy_perform(curl);
+        curl_easy_setopt(curl, CURLOPT_URL, url);
+        curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
+        curl_easy_setopt(curl, CURLOPT_POSTFIELDS, body);
+        curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, curl_write_response);
+        curl_easy_setopt(curl, CURLOPT_WRITEDATA, &resp);
 
-    curl_slist_free_all(headers);
-    curl_easy_cleanup(curl);
-    curl_global_cleanup();
-    free(body);
+        CURLcode res = curl_easy_perform(curl);
 
-    if (res != CURLE_OK) {
-        fprintf(stderr, "curl error: %s\n", curl_easy_strerror(res));
-        free(resp.data);
-        return 1;
-    }
+        curl_slist_free_all(headers);
+        curl_easy_cleanup(curl);
+        curl_global_cleanup();
+        free(body);
 
-    cJSON *json = cJSON_Parse(resp.data);
-    free(resp.data);
-    if (!json) {
-        fprintf(stderr, "Failed to parse response JSON\n");
-        return 1;
-    }
-
-    cJSON *choices = cJSON_GetObjectItem(json, "choices");
-    if (!cJSON_IsArray(choices) || cJSON_GetArraySize(choices) == 0) {
-        fprintf(stderr, "no choices in response\n");
-        cJSON_Delete(json);
-        return 1;
-    }
-
-    cJSON *first = cJSON_GetArrayItem(choices, 0);
-    cJSON *message = cJSON_GetObjectItem(first, "message");
-    cJSON *content = cJSON_GetObjectItem(message, "content");
-    cJSON *tool_calls = cJSON_GetObjectItem(message, "tool_calls");
-
-    // You can use print statements as follows for debugging, they'll be visible when running tests.
-    // fprintf(stderr, "Logs from your program will appear here!\n");
-
-    char *content_str = cJSON_GetStringValue(content);
-    if (content_str) {
-        printf("%s", content_str);
-    }
-
-    if (cJSON_IsArray(tool_calls) && cJSON_GetArraySize(tool_calls) > 0) {
-        int size = cJSON_GetArraySize(tool_calls);
-        for (int i = 0; i < size; i++) {
-            cJSON *tool_call = cJSON_GetArrayItem(tool_calls, i);
-            cJSON *function = cJSON_GetObjectItem(tool_call, "function");
-            cJSON *name = cJSON_GetObjectItem(function, "name");
-            cJSON *arguments = cJSON_GetObjectItem(function, "arguments");
-            char *name_str = cJSON_GetStringValue(name);
-            cJSON *parsed_arguments = cJSON_Parse(cJSON_GetStringValue(arguments));
-            if (!strcmp(name_str, "Read")) {
-                char *file_path =
-                    cJSON_GetStringValue(cJSON_GetObjectItem(parsed_arguments, "file_path"));
-                long size = 0;
-                char *contents = handleReadTool(file_path, &size);
-                printf("%.*s", (int)size, contents);
-                free(contents);
-            }
-            cJSON_free(parsed_arguments);
+        if (res != CURLE_OK) {
+            fprintf(stderr, "curl error: %s\n", curl_easy_strerror(res));
+            free(resp.data);
+            return 1;
         }
+
+        cJSON *json = cJSON_Parse(resp.data);
+        free(resp.data);
+        if (!json) {
+            fprintf(stderr, "Failed to parse response JSON\n");
+            return 1;
+        }
+
+        cJSON *choices = cJSON_GetObjectItem(json, "choices");
+        if (!cJSON_IsArray(choices) || cJSON_GetArraySize(choices) == 0) {
+            fprintf(stderr, "no choices in response\n");
+            cJSON_Delete(json);
+            return 1;
+        }
+
+        cJSON *first = cJSON_GetArrayItem(choices, 0);
+        cJSON *agent_response = cJSON_GetObjectItem(first, "message");
+        cJSON *content = cJSON_GetObjectItem(agent_response, "content");
+        cJSON *tool_calls = cJSON_GetObjectItem(agent_response, "tool_calls");
+
+        cJSON_AddItemToArray(messages, cJSON_Duplicate(agent_response, true));
+
+        if (cJSON_IsArray(tool_calls) && cJSON_GetArraySize(tool_calls) > 0) {
+            int size = cJSON_GetArraySize(tool_calls);
+            for (int i = 0; i < size; i++) {
+                cJSON *tool_call = cJSON_GetArrayItem(tool_calls, i);
+                cJSON *id = cJSON_GetObjectItem(tool_call, "id");
+                cJSON *function = cJSON_GetObjectItem(tool_call, "function");
+                cJSON *name = cJSON_GetObjectItem(function, "name");
+                cJSON *arguments = cJSON_GetObjectItem(function, "arguments");
+                char *name_str = cJSON_GetStringValue(name);
+                cJSON *parsed_arguments = cJSON_Parse(cJSON_GetStringValue(arguments));
+                if (!strcmp(name_str, "Read")) {
+                    char *file_path =
+                        cJSON_GetStringValue(cJSON_GetObjectItem(parsed_arguments, "file_path"));
+                    char *contents = handleReadTool(file_path);
+                    cJSON *tool_result = cJSON_CreateObject();
+                    cJSON_AddStringToObject(tool_result, "role", "tool");
+                    cJSON_AddStringToObject(tool_result, "tool_call_id", cJSON_GetStringValue(id));
+                    cJSON_AddStringToObject(tool_result, "content", contents);
+                    cJSON_AddItemToArray(messages, tool_result);
+                    free(contents);
+                }
+                cJSON_free(parsed_arguments);
+            }
+        } else {
+            printf("%s", cJSON_GetStringValue(content));
+            cJSON_Delete(json);
+            break;
+        }
+
+        cJSON_Delete(json);
     }
 
-    cJSON_Delete(json);
+    cJSON_Delete(messages);
     return 0;
 }
