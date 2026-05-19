@@ -60,6 +60,23 @@ cJSON *getWriteToolDefinition() {
     return tool;
 }
 
+cJSON *getBashToolDefinition() {
+    cJSON *tool = cJSON_CreateObject();
+    cJSON_AddStringToObject(tool, "type", "function");
+    cJSON *function = cJSON_AddObjectToObject(tool, "function");
+    cJSON_AddStringToObject(function, "name", "Bash");
+    cJSON_AddStringToObject(function, "description", "Execute a shell command");
+    cJSON *parameters = cJSON_AddObjectToObject(function, "parameters");
+    cJSON_AddStringToObject(parameters, "type", "object");
+    cJSON *properties = cJSON_AddObjectToObject(parameters, "properties");
+    cJSON *command = cJSON_AddObjectToObject(properties, "command");
+    cJSON_AddStringToObject(command, "type", "string");
+    cJSON_AddStringToObject(command, "description", "The command to execute");
+    cJSON *required = cJSON_AddArrayToObject(parameters, "required");
+    cJSON_AddItemToArray(required, cJSON_CreateString("command"));
+    return tool;
+}
+
 char *handleReadTool(char *file_path) {
     FILE *fp = fopen(file_path, "r");
     if (!fp) perror("fopen");
@@ -80,6 +97,28 @@ void handleWriteTool(char *file_path, char *contents) {
     size_t size = strlen(contents);
     fwrite(contents, 1, size, fp);
     fclose(fp);
+}
+
+#define MIN_CAPACITY 1024
+
+char *handleBashTool(char *command) {
+    FILE *fp = popen(command, "r");
+    size_t capacity = MIN_CAPACITY;
+    size_t size = 0;
+    char *buffer = realloc(NULL, capacity + 1);
+    if (!buffer) perror("realloc");
+    while (!feof(fp)) {
+        if (capacity - size <= MIN_CAPACITY) {
+            capacity += capacity/2;
+            buffer = realloc(buffer, capacity + 1);
+            if (!buffer) perror("realloc");
+        }
+        size_t bytes_read = fread(buffer + size, 1, capacity - size, fp);
+        size += bytes_read;
+    }
+    pclose(fp);
+    buffer[size] = '\0';
+    return buffer;
 }
 
 int main(int argc, char *argv[]) {
@@ -106,7 +145,8 @@ int main(int argc, char *argv[]) {
 
     cJSON *tools = cJSON_CreateArray();
     cJSON_AddItemToArray(tools, getReadToolDefinition());
-    cJSON_AddItemToArray(tools, getWriteToolDefinition());        
+    cJSON_AddItemToArray(tools, getWriteToolDefinition());
+    cJSON_AddItemToArray(tools, getBashToolDefinition());
 
     while (true) {
         cJSON *req = cJSON_CreateObject();
@@ -195,13 +235,29 @@ int main(int argc, char *argv[]) {
                 } else if (!strcmp(name_str, "Write")) {
                     char *file_path =
                         cJSON_GetStringValue(cJSON_GetObjectItem(parsed_arguments, "file_path"));
-                    char *contents = cJSON_GetStringValue(cJSON_GetObjectItem(parsed_arguments, "content"));
+                    char *contents =
+                        cJSON_GetStringValue(cJSON_GetObjectItem(parsed_arguments, "content"));
                     handleWriteTool(file_path, contents);
                     cJSON *tool_result = cJSON_CreateObject();
                     cJSON_AddStringToObject(tool_result, "role", "tool");
                     cJSON_AddStringToObject(tool_result, "tool_call_id", cJSON_GetStringValue(id));
                     cJSON_AddStringToObject(tool_result, "content", contents);
                     cJSON_AddItemToArray(messages, tool_result);
+                } else if (!strcmp(name_str, "Bash")) {
+                    char *command =
+                        cJSON_GetStringValue(cJSON_GetObjectItem(parsed_arguments, "command"));
+                    char *contents = handleBashTool(command);
+                    cJSON *tool_result = cJSON_CreateObject();
+                    cJSON_AddStringToObject(tool_result, "role", "tool");
+                    cJSON_AddStringToObject(tool_result, "tool_call_id", cJSON_GetStringValue(id));
+                    cJSON_AddStringToObject(tool_result, "content", contents);
+                    cJSON_AddItemToArray(messages, tool_result);
+                    free(contents);
+                } else {
+                    fprintf(stderr, "Unknown tool: %s\n", name_str);
+                    cJSON_free(parsed_arguments);
+                    cJSON_free(json);
+                    break;
                 }
                 cJSON_free(parsed_arguments);
             }
@@ -215,6 +271,6 @@ int main(int argc, char *argv[]) {
     }
 
     cJSON_Delete(messages);
-    cJSON_Delete(tools);    
+    cJSON_Delete(tools);
     return 0;
 }
