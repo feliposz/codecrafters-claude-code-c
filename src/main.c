@@ -22,6 +22,11 @@ static size_t curl_write_response(void *contents, size_t size, size_t nmemb, voi
     return total;
 }
 
+void die(char *msg) {
+    perror(msg);
+    exit(EXIT_FAILURE);
+}
+
 cJSON *getReadToolDefinition() {
     cJSON *tool = cJSON_CreateObject();
     cJSON_AddStringToObject(tool, "type", "function");
@@ -79,12 +84,12 @@ cJSON *getBashToolDefinition() {
 
 char *handleReadTool(char *file_path) {
     FILE *fp = fopen(file_path, "r");
-    if (!fp) perror("fopen");
+    if (!fp) die("fopen");
     fseek(fp, 0, SEEK_END);
     long size = ftell(fp);
     fseek(fp, 0, SEEK_SET);
     char *buffer = malloc(size + 1);
-    if (!buffer) perror("malloc");
+    if (!buffer) die("malloc");
     fread(buffer, 1, size, fp);
     fclose(fp);
     buffer[size] = '\0';
@@ -93,7 +98,7 @@ char *handleReadTool(char *file_path) {
 
 void handleWriteTool(char *file_path, char *contents) {
     FILE *fp = fopen(file_path, "w");
-    if (!fp) perror("fopen");
+    if (!fp) die("fopen");
     size_t size = strlen(contents);
     fwrite(contents, 1, size, fp);
     fclose(fp);
@@ -106,12 +111,12 @@ char *handleBashTool(char *command) {
     size_t capacity = MIN_CAPACITY;
     size_t size = 0;
     char *buffer = realloc(NULL, capacity + 1);
-    if (!buffer) perror("realloc");
+    if (!buffer) die("realloc");
     while (!feof(fp)) {
         if (capacity - size <= MIN_CAPACITY) {
-            capacity += capacity/2;
+            capacity += capacity / 2;
             buffer = realloc(buffer, capacity + 1);
-            if (!buffer) perror("realloc");
+            if (!buffer) die("realloc");
         }
         size_t bytes_read = fread(buffer + size, 1, capacity - size, fp);
         size += bytes_read;
