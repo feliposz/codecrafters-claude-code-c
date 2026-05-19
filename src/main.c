@@ -39,6 +39,27 @@ cJSON *getReadToolDefinition() {
     return tool;
 }
 
+cJSON *getWriteToolDefinition() {
+    cJSON *tool = cJSON_CreateObject();
+    cJSON_AddStringToObject(tool, "type", "function");
+    cJSON *function = cJSON_AddObjectToObject(tool, "function");
+    cJSON_AddStringToObject(function, "name", "Write");
+    cJSON_AddStringToObject(function, "description", "Write content to a file");
+    cJSON *parameters = cJSON_AddObjectToObject(function, "parameters");
+    cJSON_AddStringToObject(parameters, "type", "object");
+    cJSON *properties = cJSON_AddObjectToObject(parameters, "properties");
+    cJSON *file_path = cJSON_AddObjectToObject(properties, "file_path");
+    cJSON_AddStringToObject(file_path, "type", "string");
+    cJSON_AddStringToObject(file_path, "description", "The path of the file to write to");
+    cJSON *content = cJSON_AddObjectToObject(properties, "content");
+    cJSON_AddStringToObject(content, "type", "string");
+    cJSON_AddStringToObject(content, "description", "The content to write to the file");
+    cJSON *required = cJSON_AddArrayToObject(parameters, "required");
+    cJSON_AddItemToArray(required, cJSON_CreateString("file_path"));
+    cJSON_AddItemToArray(required, cJSON_CreateString("content"));
+    return tool;
+}
+
 char *handleReadTool(char *file_path) {
     FILE *fp = fopen(file_path, "r");
     if (!fp) perror("fopen");
@@ -51,6 +72,14 @@ char *handleReadTool(char *file_path) {
     fclose(fp);
     buffer[size] = '\0';
     return buffer;
+}
+
+void handleWriteTool(char *file_path, char *contents) {
+    FILE *fp = fopen(file_path, "w");
+    if (!fp) perror("fopen");
+    size_t size = strlen(contents);
+    fwrite(contents, 1, size, fp);
+    fclose(fp);
 }
 
 int main(int argc, char *argv[]) {
@@ -75,15 +104,17 @@ int main(int argc, char *argv[]) {
     cJSON_AddStringToObject(msg_prompt, "content", prompt);
     cJSON_AddItemToArray(messages, msg_prompt);
 
+    cJSON *tools = cJSON_CreateArray();
+    cJSON_AddItemToArray(tools, getReadToolDefinition());
+    cJSON_AddItemToArray(tools, getWriteToolDefinition());        
+
     while (true) {
         cJSON *req = cJSON_CreateObject();
         cJSON_AddStringToObject(req, "model", "anthropic/claude-haiku-4.5");
 
         // add as a reference, because we are keeping messages betwen calls
         cJSON_AddItemReferenceToObject(req, "messages", messages);
-
-        cJSON *tools = cJSON_AddArrayToObject(req, "tools");
-        cJSON_AddItemToArray(tools, getReadToolDefinition());
+        cJSON_AddItemReferenceToObject(req, "tools", tools);
 
         char *body = cJSON_PrintUnformatted(req);
         cJSON_Delete(req);
@@ -161,6 +192,16 @@ int main(int argc, char *argv[]) {
                     cJSON_AddStringToObject(tool_result, "content", contents);
                     cJSON_AddItemToArray(messages, tool_result);
                     free(contents);
+                } else if (!strcmp(name_str, "Write")) {
+                    char *file_path =
+                        cJSON_GetStringValue(cJSON_GetObjectItem(parsed_arguments, "file_path"));
+                    char *contents = cJSON_GetStringValue(cJSON_GetObjectItem(parsed_arguments, "content"));
+                    handleWriteTool(file_path, contents);
+                    cJSON *tool_result = cJSON_CreateObject();
+                    cJSON_AddStringToObject(tool_result, "role", "tool");
+                    cJSON_AddStringToObject(tool_result, "tool_call_id", cJSON_GetStringValue(id));
+                    cJSON_AddStringToObject(tool_result, "content", contents);
+                    cJSON_AddItemToArray(messages, tool_result);
                 }
                 cJSON_free(parsed_arguments);
             }
@@ -174,5 +215,6 @@ int main(int argc, char *argv[]) {
     }
 
     cJSON_Delete(messages);
+    cJSON_Delete(tools);    
     return 0;
 }
